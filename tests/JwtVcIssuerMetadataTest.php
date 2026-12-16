@@ -223,7 +223,7 @@ final class JwtVcIssuerMetadataTest extends SdJwtVcTestCase
     {
         // arrange
         $seen = [];
-        $client = $this->createMock(ClientInterface::class);
+        $client = $this->createStub(ClientInterface::class);
         $client->method('sendRequest')->willReturnCallback(
             static function (RequestInterface $request) use (&$seen): Response {
                 $seen[] = $request->getHeaderLine('Accept');
@@ -310,7 +310,7 @@ final class JwtVcIssuerMetadataTest extends SdJwtVcTestCase
      */
     private function httpResponses(array $responses): ClientInterface
     {
-        $client = $this->createMock(ClientInterface::class);
+        $client = $this->createStub(ClientInterface::class);
         $client->method('sendRequest')->willReturnCallback(
             static fn (RequestInterface $request): Response => $responses[(string) $request->getUri()] ?? new Response(404),
         );
@@ -325,7 +325,7 @@ final class JwtVcIssuerMetadataTest extends SdJwtVcTestCase
      */
     private function httpClient(array $responses): ClientInterface
     {
-        $client = $this->createMock(ClientInterface::class);
+        $client = $this->createStub(ClientInterface::class);
         $client->method('sendRequest')->willReturnCallback(
             static function (RequestInterface $request) use ($responses): Response {
                 $url = (string) $request->getUri();
