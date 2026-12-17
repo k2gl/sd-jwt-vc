@@ -7,13 +7,13 @@
 [![License](https://img.shields.io/packagist/l/k2gl/sd-jwt-vc)](https://packagist.org/packages/k2gl/sd-jwt-vc)
 
 SD-JWT-based Verifiable Credentials
-([draft-ietf-oauth-sd-jwt-vc](https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/))
+([draft-ietf-oauth-sd-jwt-vc-19](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-sd-jwt-vc-19))
 in pure PHP: issue and verify `dc+sd-jwt` credentials — the format HAIP and the EU Digital
 Identity Wallet build on. RFC 9901 processing is provided by
 [k2gl/sd-jwt](https://github.com/k2gl/sd-jwt); this package adds the credential layer:
 the `typ`/`vct` rules, the protected-claims rules, and Issuer key discovery.
 
-Tracks **draft -19** (in IETF Last Call). The test suite verifies the draft's own worked
+The implementation tracks **draft -19**. The test suite verifies the draft's own worked
 examples byte for byte. The `typ` is `dc+sd-jwt`; the pre-2024 `vc+sd-jwt` is refused unless
 you opt in (`acceptLegacyType: true`) — draft -19 ended the transition period.
 
