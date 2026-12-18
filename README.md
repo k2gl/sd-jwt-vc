@@ -53,9 +53,14 @@ Key discovery mechanisms (Section 2.5), all pluggable via `IssuerKeyResolver`:
 - `JwtVcIssuerMetadata` — web-based resolution from `/.well-known/jwt-vc-issuer`, `jwks`
   or `jwks_uri`, kid-aware, `issuer`⇔`iss` identity enforced.
 - `X5cIssuerKeys` — the `x5c` header chain, validated against your trust anchors
-  (signatures, validity windows, anchor membership; revocation is out of scope).
+  (signatures, validity windows, anchor membership; full RFC 5280 path and
+  revocation validation require additional policy).
 - `StaticIssuerKeys` — keys pinned in configuration.
 - Any k2gl/dsse `Verifier` directly, when there is exactly one trusted key.
+
+Choose the resolver according to your trust policy. With `X5cIssuerKeys`,
+`issuer()` returns the JWT's `iss` claim. Establish the issuer identity from
+the certificate and verify any binding to `iss` in your application's policy.
 
 ### Issue a credential
 

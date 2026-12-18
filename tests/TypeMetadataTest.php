@@ -73,12 +73,27 @@ final class TypeMetadataTest extends SdJwtVcTestCase
     #[TestWith([['vct' => 'urn:t', 'claims' => [['path' => ['a', 1.5]]]]])]
     #[TestWith([['vct' => 'urn:t', 'claims' => [['path' => ['a'], 'sd' => 'sometimes']]]])]
     #[TestWith([['vct' => 'urn:t', 'claims' => [['path' => ['a'], 'mandatory' => 'yes']]]])]
-    #[TestWith([['vct' => 'urn:t', 'claims' => [['path' => ['a'], 'display' => [['label' => 'no locale']]]]]])]
-    #[TestWith([['vct' => 'urn:t', 'claims' => [['path' => ['a'], 'svg_id' => '1st']]]])]
-    #[TestWith([['vct' => 'urn:t', 'claims' => [['path' => ['a'], 'svg_id' => 'x'], ['path' => ['b'], 'svg_id' => 'x']]]])]
     public function testRejectsAMalformedDocument(array $document): void
     {
         fact(static fn () => TypeMetadata::fromArray($document))->throws(TypeMetadataException::class);
+    }
+
+    public function testUnusableClaimPresentationMetadataDoesNotPreventVerification(): void
+    {
+        $metadata = TypeMetadata::fromArray(['vct' => 'urn:t', 'claims' => [
+            ['path' => ['a'], 'display' => [['label' => 'no locale']], 'svg_id' => '1st', 'sd' => 'always'],
+            ['path' => ['b'], 'display' => 'invalid', 'svg_id' => 'duplicate'],
+            ['path' => ['c'], 'svg_id' => 'duplicate'],
+            ['path' => ['items', null], 'svg_id' => 'item'],
+            ['path' => ['d'], 'display' => [['locale' => 'en', 'label' => 'D']], 'svg_id' => 'unique'],
+        ]]);
+
+        fact($metadata->claims[0]->sd())->is('always');
+        fact($metadata->claims[0]->display)->null();
+        fact($metadata->claims[1]->display)->null();
+        fact(array_map(static fn ($claim) => $claim->svgId, $metadata->claims))->is([null, null, null, null, 'unique']);
+        fact($metadata->claims[4]->display)->is([['locale' => 'en', 'label' => 'D']]);
+        fact($metadata->raw()['claims'][0]['svg_id'])->is('1st');
     }
 
     public function testRejectsDocumentsThatAreNotJsonObjects(): void

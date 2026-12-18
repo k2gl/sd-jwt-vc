@@ -86,6 +86,13 @@ final class TypeMetadata
                 throw new TypeMetadataException('Type Metadata "claims" must be an array.');
             }
             $svgIds = [];
+
+            foreach ($claims as $object) {
+                if (is_array($object) && is_string($object['svg_id'] ?? null)) {
+                    $svgId = $object['svg_id'];
+                    $svgIds[$svgId] = ($svgIds[$svgId] ?? 0) + 1;
+                }
+            }
             $parsed = [];
 
             foreach ($claims as $object) {
@@ -94,15 +101,12 @@ final class TypeMetadata
                 }
 
                 /** @var array<string, mixed> $object */
-                $claim = ClaimMetadata::fromArray($object);
+                $svgId = $object['svg_id'] ?? null;
 
-                if ($claim->svgId !== null) {
-                    if (isset($svgIds[$claim->svgId])) {
-                        throw new TypeMetadataException(sprintf('The claim "svg_id" "%s" is used more than once.', $claim->svgId));
-                    }
-                    $svgIds[$claim->svgId] = true;
+                if (is_string($svgId) && $svgIds[$svgId] > 1) {
+                    unset($object['svg_id']);
                 }
-                $parsed[] = $claim;
+                $parsed[] = ClaimMetadata::fromArray($object);
             }
             $claims = $parsed;
         }
