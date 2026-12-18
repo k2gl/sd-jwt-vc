@@ -61,31 +61,31 @@ final class ClaimMetadata
         if ($mandatory !== null && ! is_bool($mandatory)) {
             throw new TypeMetadataException('A claim "mandatory" must be a boolean.');
         }
-        $display = $object['display'] ?? null;
-        $entries = null;
-
-        if ($display !== null) {
-            if (! is_array($display) || ! array_is_list($display)) {
-                throw new TypeMetadataException('A claim "display" must be an array.');
-            }
-            $entries = [];
-
-            foreach ($display as $entry) {
-                if (! is_array($entry) || ! is_string($entry['locale'] ?? null) || ! is_string($entry['label'] ?? null)) {
-                    throw new TypeMetadataException('A claim "display" entry needs a "locale" and a "label".');
-                }
-
-                /** @var array<string, mixed> $entry */
-                $entries[] = $entry;
-            }
-        }
         $svgId = $object['svg_id'] ?? null;
 
-        if ($svgId !== null && (! is_string($svgId) || preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $svgId) !== 1)) {
-            throw new TypeMetadataException('A claim "svg_id" must be alphanumeric with underscores and not start with a digit.');
+        if (! is_string($svgId) || preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $svgId) !== 1 || in_array(null, $components, true)) {
+            $svgId = null;
         }
 
-        return new self($components, $sd, $mandatory, $entries, $svgId);
+        return new self($components, $sd, $mandatory, self::parseDisplay($object['display'] ?? null), $svgId);
+    }
+
+    /** @return ?list<array<string, mixed>> */
+    private static function parseDisplay(mixed $display): ?array
+    {
+        // Section 5.6 permits verification to continue without usable display metadata.
+        if (! is_array($display) || ! array_is_list($display)) {
+            return null;
+        }
+
+        foreach ($display as $entry) {
+            if (! is_array($entry) || ! is_string($entry['locale'] ?? null) || ! is_string($entry['label'] ?? null)) {
+                return null;
+            }
+        }
+
+        /** @var list<array<string, mixed>> $display */
+        return $display;
     }
 
     /** `always`, `allowed` or `never`. */

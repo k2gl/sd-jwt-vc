@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.1
+
+- Adopt the updated claim metadata processing rules (draft -28, Section 5.6).
+  Invalid claim display metadata and unusable or duplicate SVG IDs are ignored.
+  Claim paths, selective disclosure rules and mandatory flags remain validated.
+
 ## 2.1.0
 
 - **Type Metadata** (draft -19 Section 5). `SdJwtVcVerifier` takes a `TypeMetadataResolver`
