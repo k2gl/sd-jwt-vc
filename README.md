@@ -185,6 +185,10 @@ if ($status !== null) {
   metadata, `extends` chains, claim metadata validation (`sd`); display and rendering
   metadata as data. Not covered: `mandatory` (a Verifier cannot check it) and rendering.
 
+## Further reading
+
+- [Relying party verification policy](docs/relying-party-policy.md)
+
 ## License
 
 MIT © [Nick Harin](https://github.com/k2gl)
