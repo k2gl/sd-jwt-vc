@@ -48,7 +48,11 @@ final class StatusListPolicyTest extends SdJwtVcTestCase
         $verifier = new SdJwtVcVerifier(clock: self::CLOCK, statusPolicy: new StatusListPolicy([self::DRAFT_ISSUER => $resolver]));
 
         // act
-        $credential = $verifier->verifyPresentation(self::credential(), self::issuerKeys(), KeyBinding::notRequired());
+        $credential = $verifier->verifyPresentation(
+            presentation: self::credential(),
+            issuerKeys: self::issuerKeys(),
+            keyBinding: KeyBinding::notRequired(),
+        );
 
         // assert
         fact($credential->issuer())->is(self::DRAFT_ISSUER);
@@ -79,9 +83,11 @@ final class StatusListPolicyTest extends SdJwtVcTestCase
 
     public function testRejectsUnavailableStatus(): void
     {
+        // arrange
         $resolver = self::resolver($this->httpClient(new Response(503)));
         $verifier = new SdJwtVcVerifier(clock: self::CLOCK, statusPolicy: new StatusListPolicy([self::DRAFT_ISSUER => $resolver]));
 
+        // act + assert
         fact(fn () => $verifier->verify(self::credential(), self::issuerKeys()))
             ->throws(CredentialStatusRejected::class, 'HTTP 503');
     }
@@ -99,34 +105,41 @@ final class StatusListPolicyTest extends SdJwtVcTestCase
         $resolver = self::resolver($this->httpClient(new Response(200, ['Content-Type' => StatusListResolver::MEDIA_TYPE], $compact)));
         $verifier = new SdJwtVcVerifier(clock: self::CLOCK, statusPolicy: new StatusListPolicy([self::DRAFT_ISSUER => $resolver]));
 
+        // act + assert
         fact(fn () => $verifier->verify(self::credential(), self::issuerKeys()))
             ->throws(CredentialStatusRejected::class, 'signature is invalid');
     }
 
     public function testRejectsAnUnauthorizedIssuerBeforeFetchingStatus(): void
     {
+        // arrange
         $resolver = self::resolver($this->httpClient());
         $verifier = new SdJwtVcVerifier(clock: self::CLOCK, statusPolicy: new StatusListPolicy(['https://other.example/issuer' => $resolver]));
 
+        // act + assert
         fact(fn () => $verifier->verify(self::credential(), self::issuerKeys()))
             ->throws(CredentialStatusRejected::class, 'No authorized status list resolver');
     }
 
     public function testRejectsAnUntrustedListBeforeFetchingStatus(): void
     {
+        // arrange
         $resolver = self::resolver($this->httpClient());
         $verifier = new SdJwtVcVerifier(clock: self::CLOCK, statusPolicy: new StatusListPolicy([self::DRAFT_ISSUER => $resolver]));
         $credential = self::credential(['status' => (new StatusReference('https://other.example/list', 0))->toClaim()]);
 
+        // act + assert
         fact(fn () => $verifier->verify($credential, self::issuerKeys()))
             ->throws(CredentialStatusRejected::class, 'is not trusted');
     }
 
     public function testRejectsMissingAndUnsupportedStatusBeforeFetching(): void
     {
+        // arrange
         $resolver = self::resolver($this->httpClient());
         $verifier = new SdJwtVcVerifier(clock: self::CLOCK, statusPolicy: new StatusListPolicy([self::DRAFT_ISSUER => $resolver]));
 
+        // act + assert
         fact(fn () => $verifier->verify(self::credential(['status' => null]), self::issuerKeys()))
             ->throws(CredentialStatusRejected::class, 'no status object');
         fact(fn () => $verifier->verify(self::credential(['status' => ['other' => 'test']]), self::issuerKeys()))
@@ -135,20 +148,23 @@ final class StatusListPolicyTest extends SdJwtVcTestCase
 
     public function testDoesNotFetchStatusWhenCredentialHasExpiredOrKeyBindingIsMissing(): void
     {
+        // arrange
         $resolver = self::resolver($this->httpClient());
         $verifier = new SdJwtVcVerifier(clock: self::CLOCK, statusPolicy: new StatusListPolicy([self::DRAFT_ISSUER => $resolver]));
 
+        // act + assert
         fact(fn () => $verifier->verify(self::credential(['exp' => self::CLOCK - 1]), self::issuerKeys()))
             ->throws(SdJwtException::class, 'expired');
         fact(fn () => $verifier->verifyPresentation(
-            self::credential(),
-            self::issuerKeys(),
-            KeyBinding::required(audience: 'https://rp.example', nonce: 'nonce'),
+            presentation: self::credential(),
+            issuerKeys: self::issuerKeys(),
+            keyBinding: KeyBinding::required(audience: 'https://rp.example', nonce: 'nonce'),
         ))->throws(SdJwtException::class);
     }
 
     public function testSelectsResolverUsingVerifiedCredential(): void
     {
+        // arrange
         $resolver = self::resolver($this->httpClient(new Response(200, ['Content-Type' => StatusListResolver::MEDIA_TYPE], self::listToken(Status::valid()))));
         $policy = new StatusListPolicy(static function (VerifiedSdJwtVc $credential) use ($resolver): ?StatusListResolver {
             fact($credential->issuer())->is(self::DRAFT_ISSUER);
@@ -157,6 +173,7 @@ final class StatusListPolicyTest extends SdJwtVcTestCase
             return $resolver;
         });
 
+        // act + assert
         fact((new SdJwtVcVerifier(clock: self::CLOCK, statusPolicy: $policy))->verify(self::credential(), self::issuerKeys())->issuer())
             ->is(self::DRAFT_ISSUER);
     }
