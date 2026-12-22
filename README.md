@@ -188,33 +188,65 @@ The draft's own example type (Appendix A.2) is a fixture of the test suite.
 
 ### Check revocation
 
-A verified credential can still have been revoked. The draft's status mechanism is the
-Token Status List, and it requires the Status List Token to be a JWT — which is what
-[k2gl/token-status-list](https://github.com/k2gl/token-status-list) implements:
+A verified credential can still have been revoked. Install the optional status-list
+package to enforce a status requirement within the verification pipeline:
+
+```bash
+composer require k2gl/token-status-list:^2.0
+```
 
 ```php
+use K2gl\SdJwt\KeyBinding;
+use K2gl\SdJwtVc\SdJwtVcVerifier;
+use K2gl\SdJwtVc\StatusListPolicy;
 use K2gl\TokenStatusList\StatusListResolver;
-use K2gl\TokenStatusList\StatusReference;
 
-$status = $credential->status();
+$resolver = new StatusListResolver(
+    httpClient: $psr18Client,
+    requestFactory: $psr17RequestFactory,
+    key: $statusIssuerKey,
+    allowedUris: ['https://status.example.com/statuslists/1'],
+    cache: $psr16Cache,
+);
 
-if ($status !== null) {
-    $resolver = new StatusListResolver($psr18Client, $psr17RequestFactory, $statusIssuerKey, cache: $psr16Cache);
+$verifier = new SdJwtVcVerifier(
+    statusPolicy: new StatusListPolicy([
+        'https://issuer.example.com' => $resolver,
+    ]),
+);
 
-    if (! $resolver->check(StatusReference::fromClaim($status))->isValid()) {
-        // revoked or suspended
-    }
-}
+$credential = $verifier->verifyPresentation(
+    $compact,
+    $trustedIssuerKeys,
+    KeyBinding::required(audience: 'https://verifier.example.org', nonce: $nonce),
+);
 ```
+
+Configure the authorized list URLs and status issuer keys for each credential
+issuer. Use a trusted credential issuer resolver, such as `StaticIssuerKeys`
+or `JwtVcIssuerMetadata` with an issuer allowlist. The HTTP client must verify
+TLS, disable automatic redirects and enforce suitable timeouts and download
+limits. For certificate-only credentials, pass a closure to `StatusListPolicy`
+that selects a resolver using `VerifiedSdJwtVc::issuerCertificate()` and the
+application's certificate identity policy.
+
+With the policy enabled, both verification entry points require a status
+reference and accept only the registered `VALID` value. Missing or unsupported
+status, an unauthorized issuer or list, an unavailable or invalid list, revoked,
+suspended and unknown statuses all reject the credential. Lookup happens after
+signature, key binding (when required), protected claims and configured type
+metadata checks. A status failure raises `CredentialStatusRejected`.
+
+Without a status policy, `VerifiedSdJwtVc::status()` remains available for
+applications that handle status separately.
 
 ## Scope
 
-- `dc+sd-jwt` issuance and verification per draft -19, compact and JWS JSON serialization
-  (via k2gl/sd-jwt 1.1).
+- `dc+sd-jwt` issuance and verification, compact and JWS JSON serialization
+  (via k2gl/sd-jwt 1.2).
 - Key discovery: JWT VC Issuer Metadata (PSR-18, Section 3 retrieval rules), x5c chains,
   pinned keys.
-- `status` claim surfaced for the check; the Token Status List itself is
-  k2gl/token-status-list.
+- Optional mandatory status verification via `StatusListPolicy` and k2gl/token-status-list 2.x.
 - Type Metadata (Section 5): retrieval from the `vct` URL or a local registry, integrity
   metadata, `extends` chains, claim metadata validation (`sd`); display and rendering
   metadata as data. Not covered: `mandatory` (a Verifier cannot check it) and rendering.
