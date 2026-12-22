@@ -1,0 +1,46 @@
+[req]
+distinguished_name = dn
+[dn]
+[ca]
+basicConstraints = critical,CA:true
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+[ca_zero]
+basicConstraints = critical,CA:true,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+[leaf]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+[leaf_encipherment]
+basicConstraints = critical,CA:false
+keyUsage = critical,keyEncipherment
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+[leaf_unknown_critical]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+1.2.3.4 = critical,DER:05:00
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+[ca_no_cert_sign]
+basicConstraints = critical,CA:true
+keyUsage = critical,digitalSignature
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+[ca_dns]
+basicConstraints = critical,CA:true
+keyUsage = critical,keyCertSign,cRLSign
+nameConstraints = critical,permitted;DNS:allowed.example
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+[leaf_excluded_dns]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+subjectAltName = DNS:excluded.example
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer

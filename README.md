@@ -39,7 +39,11 @@ $verifier = new SdJwtVcVerifier;
 
 $credential = $verifier->verifyPresentation(
     $compact,
-    new JwtVcIssuerMetadata($psr18Client, $psr17RequestFactory), // resolves /.well-known/jwt-vc-issuer
+    new JwtVcIssuerMetadata(
+        httpClient: $psr18Client,
+        requestFactory: $psr17RequestFactory,
+        allowedIssuers: [$expectedIssuer],
+    ),
     KeyBinding::required(audience: 'https://verifier.example.org', nonce: $nonce),
 );
 
@@ -51,16 +55,46 @@ $credential->status();   // the status claim, if any (e.g. Token Status List ref
 Key discovery mechanisms (Section 2.5), all pluggable via `IssuerKeyResolver`:
 
 - `JwtVcIssuerMetadata` — web-based resolution from `/.well-known/jwt-vc-issuer`, `jwks`
-  or `jwks_uri`, kid-aware, `issuer`⇔`iss` identity enforced.
-- `X5cIssuerKeys` — the `x5c` header chain, validated against your trust anchors
-  (signatures, validity windows, anchor membership; full RFC 5280 path and
-  revocation validation require additional policy).
+  or `jwks_uri`, kid-aware, `issuer`⇔`iss` identity enforced. Set `allowedIssuers`
+  to restrict discovery to exact permitted issuer identifiers before any HTTP request.
+- `X5cIssuerKeys` — the `x5c` header chain, validated by OpenSSL against your
+  configured trust anchors. The end-entity certificate identifies the issuer,
+  and an accompanying `iss` claim requires an explicit certificate binding.
 - `StaticIssuerKeys` — keys pinned in configuration.
 - Any k2gl/dsse `Verifier` directly, when there is exactly one trusted key.
 
-Choose the resolver according to your trust policy. With `X5cIssuerKeys`,
-`issuer()` returns the JWT's `iss` claim. Establish the issuer identity from
-the certificate and verify any binding to `iss` in your application's policy.
+Choose the resolver according to your trust policy. `JwtVcIssuerMetadata` can
+restrict discovery using `allowedIssuers`. For certificate-based issuance, bind
+issuer identifiers to permitted end-entity certificates (PEM strings).
+
+```php
+use K2gl\SdJwtVc\X5cIssuerKeys;
+
+$keys = new X5cIssuerKeys(
+    trustedCertificates: [$rootPem],
+    issuerCertificates: ['https://issuer.example.com' => [$issuerCertificatePem]],
+);
+
+$credential = (new SdJwtVcVerifier)->verify($compact, $keys);
+$certificate = $credential->issuerCertificate(); // validated end-entity certificate
+$issuer = $credential->issuer();                 // bound iss claim, if present
+```
+
+With no `issuerCertificates` mapping, certificate-based credentials may omit
+`iss`. If the mapping is configured, certificate-only credentials must use a
+certificate in that mapping as well. An `iss` claim always requires an exact
+certificate binding. Bindings match the entire certificate, so configure old
+and new certificates together during rotation. `issuerCertificate()` returns
+`null` for other key discovery mechanisms. The raw claims are still available
+through `claims()`.
+
+The path validator uses the local OpenSSL trust store built from the supplied
+certificates (including explicitly trusted intermediates), checks the supplied
+order, CA constraints, path length, and leaf signing usage. An explicitly pinned
+end-entity certificate is a local trust anchor and requires no issuer path. The
+OpenSSL check uses current time; an optional `clock` adds a validity check at
+that time. It does not perform historical path validation. Revocation, certificate policy OIDs and application-specific certificate-purpose
+requirements must be enforced by the relying party. See [verification policy](docs/relying-party-policy.md) for details.
 
 ### Issue a credential
 

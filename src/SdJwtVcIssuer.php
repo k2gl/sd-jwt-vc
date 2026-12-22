@@ -76,6 +76,10 @@ final class SdJwtVcIssuer
             }
         }
 
+        if (array_key_exists('iss', $properties) && (! is_string($properties['iss']) || $properties['iss'] === '')) {
+            throw new InvalidSdJwtVcException('The "iss" claim must be a non-empty string when present.');
+        }
+
         if (isset($header['typ']) && $header['typ'] !== self::TYPE) {
             throw new InvalidSdJwtVcException(sprintf('The "typ" header of an SD-JWT VC must be "%s".', self::TYPE));
         }

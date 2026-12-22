@@ -1,16 +1,19 @@
 # Relying party verification policy
 
 Before processing a presentation, establish the expected issuer, credential type,
-audience and a fresh nonce. Select trusted issuer keys or an issuer metadata
-resolver according to that policy. Require Key Binding where proof of possession
+audience and a fresh nonce. Select a permitted key discovery mechanism for the expected issuer.
+For web-based discovery, pass `allowedIssuers` to the `JwtVcIssuerMetadata` constructor to reject unapproved issuers before HTTP requests. Require Key Binding where proof of possession
 is part of the protocol.
 
 After `verifyPresentation()` succeeds:
 
 1. Match the credential's issuer and type against the application's allowlist.
-   When using `X5cIssuerKeys`, establish the issuer identity from the certificate
-   and verify its binding to the `iss` claim. Apply any required certificate path
-   and revocation policy.
+   With `X5cIssuerKeys`, obtain the validated end-entity certificate using
+   `issuerCertificate()`. The resolver requires any `iss` claim to match an
+   explicit certificate binding. Apply the relying party's certificate identity,
+   purpose, and revocation requirements. A locally pinned end-entity certificate
+   is trusted directly. The OpenSSL path check uses only configured anchors and
+   validates against current time. An optional `clock` adds a validity check.
 2. Check that the claims needed to authorize the requested operation are present
    and have the expected values. A selectively disclosed claim can be withheld.
 3. If your policy requires Type Metadata, configure a `TypeMetadataResolver` and
