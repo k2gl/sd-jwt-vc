@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.0
+
+- Add optional `StatusListPolicy` to both SD-JWT VC verification entry points.
+  Require a VALID status after credential signature, key binding and metadata
+  verification, with a status-list resolver explicitly authorized for the issuer.
+  Support issuer-certificate-based resolver selection through a callback.
+- Report missing, invalid or unavailable status through `CredentialStatusRejected`.
+  Applications using this policy install k2gl/token-status-list 2.x.
+
 ## 3.0.0
 
 - Enforce issuer certificate bindings under the inline X.509 mechanism (draft

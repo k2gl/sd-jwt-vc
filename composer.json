@@ -40,6 +40,7 @@
     "phpstan/phpstan": "^2.1",
     "k2gl/phpunit-fluent-assertions": "^12|^13",
     "nyholm/psr7": "^1.8",
+    "k2gl/token-status-list": "^2.0",
     "k2gl/composer-attest": "^1.4",
     "k2gl/composer-license-gate": "^1.0"
   },
@@ -52,7 +53,7 @@
   "extra": {
     "k2gl-attest": {
       "mode": "enforce",
-      "require-attestation-for": ["k2gl/sd-jwt", "k2gl/dsse"]
+      "require-attestation-for": ["k2gl/sd-jwt", "k2gl/dsse", "k2gl/token-status-list"]
     },
     "k2gl-license-gate": {
       "mode": "warn",
@@ -62,7 +63,7 @@
   "suggest": {
     "ext-openssl": "Required for ES256/RS256 signing and x5c certificate chain validation.",
     "ext-sodium": "Required for EdDSA signing and verification.",
-    "k2gl/token-status-list": "To check the status claim (revocation) against a Token Status List."
+    "k2gl/token-status-list": "Install ^2.0 to enforce credential status with StatusListPolicy."
   },
   "autoload": {
     "psr-4": {

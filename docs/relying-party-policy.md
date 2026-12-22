@@ -18,9 +18,12 @@ After `verifyPresentation()` succeeds:
    and have the expected values. A selectively disclosed claim can be withheld.
 3. If your policy requires Type Metadata, configure a `TypeMetadataResolver` and
    use an HTTP client with a suitable outbound request policy.
-4. Check credential status using a trusted status-list issuer key when status
-   information is required. A revoked or suspended credential must not authorize
-   the operation.
+4. Configure `StatusListPolicy` on the verifier when status information is required.
+   Map each credential issuer to its authorized status-list resolver, including the
+   signing key and trusted HTTPS list URLs. Certificate-only deployments can select
+   a resolver using the validated certificate through a callback. The policy runs
+   before the verifier returns a credential and rejects every result except VALID,
+   including a failed lookup, missing reference or unknown value.
 5. Consume the nonce according to the protocol's replay-protection policy.
 
 The [README](../README.md#verify-a-presentation-verifier--relying-party) describes

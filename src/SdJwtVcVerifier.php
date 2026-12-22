@@ -54,6 +54,7 @@ final class SdJwtVcVerifier
      *     dropped the transition period, so this is off by default.
      * @param ?TypeMetadataResolver $typeMetadata Process Type Metadata for every credential
      *     (Section 5.7); without one, Type Metadata is not looked at.
+     * @param ?StatusListPolicy $statusPolicy Require a VALID status after credential verification.
      */
     public function __construct(
         array $allowedAlgorithms = SdJwtVerifier::DEFAULT_ALGORITHMS,
@@ -62,6 +63,7 @@ final class SdJwtVcVerifier
         int $clockLeewaySeconds = 0,
         private readonly bool $acceptLegacyType = false,
         private readonly ?TypeMetadataResolver $typeMetadata = null,
+        private readonly ?StatusListPolicy $statusPolicy = null,
     ) {
         $this->inner = new SdJwtVerifier(
             allowedAlgorithms: $allowedAlgorithms,
@@ -78,7 +80,10 @@ final class SdJwtVcVerifier
     {
         [$sdJwtVc, $issuerKey, $issuerCertificate] = $this->prepare($sdJwtVc, $issuerKeys);
 
-        return $this->checked($this->inner->verify($sdJwtVc, $issuerKey), $issuerCertificate);
+        $credential = $this->checked($this->inner->verify($sdJwtVc, $issuerKey), $issuerCertificate);
+        $this->statusPolicy?->assertValid($credential);
+
+        return $credential;
     }
 
     /**
@@ -92,7 +97,10 @@ final class SdJwtVcVerifier
     ): VerifiedSdJwtVc {
         [$presentation, $issuerKey, $issuerCertificate] = $this->prepare($presentation, $issuerKeys);
 
-        return $this->checked($this->inner->verifyPresentation($presentation, $issuerKey, $keyBinding), $issuerCertificate);
+        $credential = $this->checked($this->inner->verifyPresentation($presentation, $issuerKey, $keyBinding), $issuerCertificate);
+        $this->statusPolicy?->assertValid($credential);
+
+        return $credential;
     }
 
     /**
