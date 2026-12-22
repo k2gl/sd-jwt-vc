@@ -11,6 +11,7 @@ use K2gl\SdJwt\SdJwtVerifier;
 use K2gl\SdJwt\VerifiedSdJwt;
 use K2gl\SdJwtVc\Exception\InvalidSdJwtVcException;
 use K2gl\SdJwtVc\Internal\ClaimMetadataValidator;
+use OpenSSLCertificate;
 use stdClass;
 
 /**
@@ -75,9 +76,9 @@ final class SdJwtVcVerifier
      */
     public function verify(SdJwt|string $sdJwtVc, IssuerKeyResolver|Verifier $issuerKeys): VerifiedSdJwtVc
     {
-        [$sdJwtVc, $issuerKey] = $this->prepare($sdJwtVc, $issuerKeys);
+        [$sdJwtVc, $issuerKey, $issuerCertificate] = $this->prepare($sdJwtVc, $issuerKeys);
 
-        return $this->checked($sdJwtVc, $this->inner->verify($sdJwtVc, $issuerKey));
+        return $this->checked($this->inner->verify($sdJwtVc, $issuerKey), $issuerCertificate);
     }
 
     /**
@@ -89,13 +90,13 @@ final class SdJwtVcVerifier
         IssuerKeyResolver|Verifier $issuerKeys,
         KeyBinding $keyBinding,
     ): VerifiedSdJwtVc {
-        [$presentation, $issuerKey] = $this->prepare($presentation, $issuerKeys);
+        [$presentation, $issuerKey, $issuerCertificate] = $this->prepare($presentation, $issuerKeys);
 
-        return $this->checked($presentation, $this->inner->verifyPresentation($presentation, $issuerKey, $keyBinding));
+        return $this->checked($this->inner->verifyPresentation($presentation, $issuerKey, $keyBinding), $issuerCertificate);
     }
 
     /**
-     * @return array{SdJwt, Verifier}
+     * @return array{SdJwt, Verifier, ?OpenSSLCertificate}
      */
     private function prepare(SdJwt|string $sdJwtVc, IssuerKeyResolver|Verifier $issuerKeys): array
     {
@@ -106,13 +107,28 @@ final class SdJwtVcVerifier
         $header = $sdJwtVc->header();
         $this->checkType($header);
 
-        if ($issuerKeys instanceof Verifier) {
-            return [$sdJwtVc, $issuerKeys];
+        $claims = get_object_vars($sdJwtVc->payload());
+        $issuer = null;
+
+        if (array_key_exists('iss', $claims)) {
+            $issuer = $claims['iss'];
+
+            if (! is_string($issuer) || $issuer === '') {
+                throw new InvalidSdJwtVcException('The "iss" claim must be a non-empty string when present.');
+            }
         }
 
-        $issuer = get_object_vars($sdJwtVc->payload())['iss'] ?? null;
+        if ($issuerKeys instanceof Verifier) {
+            return [$sdJwtVc, $issuerKeys, null];
+        }
 
-        return [$sdJwtVc, $issuerKeys->resolve(is_string($issuer) ? $issuer : null, $header)];
+        if ($issuerKeys instanceof X5cIssuerKeys) {
+            $key = $issuerKeys->resolve($issuer, $header);
+
+            return [$sdJwtVc, $key, $key->certificate()];
+        }
+
+        return [$sdJwtVc, $issuerKeys->resolve($issuer, $header), null];
     }
 
     private function checkType(stdClass $header): void
@@ -130,7 +146,7 @@ final class SdJwtVcVerifier
     }
 
     /** The SD-JWT VC payload rules of Section 2.2.2. */
-    private function checked(SdJwt $sdJwtVc, VerifiedSdJwt $verified): VerifiedSdJwtVc
+    private function checked(VerifiedSdJwt $verified, ?OpenSSLCertificate $issuerCertificate): VerifiedSdJwtVc
     {
         $processed = get_object_vars($verified->payload());
 
@@ -157,7 +173,7 @@ final class SdJwtVcVerifier
         }
 
         if ($this->typeMetadata === null) {
-            return new VerifiedSdJwtVc($verified);
+            return new VerifiedSdJwtVc($verified, issuerCertificate: $issuerCertificate);
         }
         $integrity = $processed['vct#integrity'] ?? null;
 
@@ -167,7 +183,11 @@ final class SdJwtVcVerifier
         $typeMetadata = ResolvedTypeMetadata::resolve($this->typeMetadata, $vct, $integrity);
         ClaimMetadataValidator::validate($verified, $typeMetadata->claims());
 
-        return new VerifiedSdJwtVc($verified, $typeMetadata);
+        return new VerifiedSdJwtVc(
+            inner: $verified,
+            typeMetadata: $typeMetadata,
+            issuerCertificate: $issuerCertificate,
+        );
     }
 
     /**

@@ -33,18 +33,24 @@ final class JwtVcIssuerMetadata implements IssuerKeyResolver
 {
     public const MEDIA_TYPE = HttpDocument::MEDIA_TYPE;
 
+    /** @param ?list<string> $allowedIssuers Exact permitted issuer identifiers, or null for unrestricted discovery. */
     public function __construct(
         private readonly ClientInterface $httpClient,
         private readonly RequestFactoryInterface $requestFactory,
         private readonly UrlPolicy $urlPolicy = new UrlPolicy,
         private readonly int $maxRedirects = 3,
         private readonly int $maxBytes = 1024 * 1024,
+        private readonly ?array $allowedIssuers = null,
     ) {}
 
     public function resolve(?string $issuer, stdClass $header): Verifier
     {
         if ($issuer === null) {
             throw new IssuerKeyResolutionFailed('The SD-JWT VC has no "iss" claim to resolve metadata by.');
+        }
+
+        if ($this->allowedIssuers !== null && ! in_array($issuer, $this->allowedIssuers, true)) {
+            throw new IssuerKeyResolutionFailed('The "iss" claim is not permitted by the issuer policy.');
         }
 
         $metadata = $this->fetchJson(self::wellKnownUrl($issuer));

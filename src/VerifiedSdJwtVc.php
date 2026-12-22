@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace K2gl\SdJwtVc;
 
 use K2gl\SdJwt\VerifiedSdJwt;
+use OpenSSLCertificate;
 use stdClass;
 
 /**
@@ -16,6 +17,7 @@ final class VerifiedSdJwtVc
     public function __construct(
         private readonly VerifiedSdJwt $inner,
         private readonly ?ResolvedTypeMetadata $typeMetadata = null,
+        private readonly ?OpenSSLCertificate $issuerCertificate = null,
     ) {}
 
     /**
@@ -55,6 +57,12 @@ final class VerifiedSdJwtVc
         $issuer = get_object_vars($this->inner->payload())['iss'] ?? null;
 
         return is_string($issuer) ? $issuer : null;
+    }
+
+    /** The validated end-entity certificate when X5cIssuerKeys was used. */
+    public function issuerCertificate(): ?OpenSSLCertificate
+    {
+        return $this->issuerCertificate;
     }
 
     /**

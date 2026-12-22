@@ -58,19 +58,38 @@ final class JwtVcIssuerMetadataTest extends SdJwtVcTestCase
         fact($credential->claims()['is_over_65'])->true();
     }
 
+    public function testRejectsAnIssuerOutsideTheAllowlistBeforeFetchingMetadata(): void
+    {
+        // assert: no request is made for an unapproved issuer
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+
+        // arrange
+        $resolver = new JwtVcIssuerMetadata(
+            httpClient: $client,
+            requestFactory: new Psr17Factory,
+            allowedIssuers: ['https://trusted.example'],
+        );
+
+        // act + assert
+        fact(static fn () => $resolver->resolve(self::DRAFT_ISSUER, (object) []))
+            ->throws(IssuerKeyResolutionFailed::class, 'not permitted');
+    }
+
     public function testResolvesViaJwksUri(): void
     {
         // assert: stub serves metadata plus the referenced key set
         $resolver = new JwtVcIssuerMetadata(
-            $this->httpClient([
+            httpClient: $this->httpClient([
                 'https://example.com/.well-known/jwt-vc-issuer/issuer' => [
                     'issuer' => self::DRAFT_ISSUER,
                     'jwks_uri' => 'https://keys.example.com/set.jwks',
                 ],
                 'https://keys.example.com/set.jwks' => ['keys' => [self::draftIssuerJwk()]],
             ]),
-            new Psr17Factory,
-            self::urlPolicy(),
+            requestFactory: new Psr17Factory,
+            urlPolicy: self::urlPolicy(),
+            allowedIssuers: [self::DRAFT_ISSUER],
         );
 
         // act

@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.0.0
+
+- Enforce issuer certificate bindings under the inline X.509 mechanism (draft
+  -28, Sections 2.5 and 7.3). An `iss` claim requires a configured binding to
+  the exact end-entity certificate. Certificate-only credentials remain supported.
+- Replace signature-only chain checks with OpenSSL path validation using only
+  configured trust anchors, including explicitly trusted intermediates. Check
+  the leaf signing usage and reject CA certificates as credential-signing leaves.
+- Expose the validated end-entity certificate via `VerifiedSdJwtVc::issuerCertificate()`.
+- Add the optional `allowedIssuers` policy to JWT VC issuer metadata discovery.
+  Reject malformed `iss` claims on issuance and verification.
+- **Migration:** configure `issuerCertificates` for credentials that carry `iss`
+  and use `x5c`. Certificates must be currently valid for OpenSSL path validation.
+  The optional `clock` additionally checks validity at the specified time.
+  Revocation and ecosystem-specific policy remain caller responsibilities.
+
 ## 2.1.1
 
 - Adopt the updated claim metadata processing rules (draft -28, Section 5.6).
