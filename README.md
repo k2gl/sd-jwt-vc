@@ -147,6 +147,28 @@ new JwtVcIssuerMetadata(
 );
 ```
 
+Issuer key discovery can optionally retain fresh metadata in memory, on a
+per-resolver basis:
+
+```php
+$resolver = new JwtVcIssuerMetadata(
+    $psr18Client,
+    $psr17RequestFactory,
+    allowedIssuers: ['https://issuer.example.com'],
+    maxCacheAgeSeconds: 300,
+);
+```
+
+Caching is disabled by default. When enabled, both the metadata and any external
+JWKS must have explicit, fresh HTTP `Cache-Control: max-age` values. The local
+limit and the shorter of the two freshness periods apply, accounting for
+`Age` and `Date`. Responses with caching restrictions, redirects, or `Vary`
+are fetched again. The cache retains at most 64 issuers by default
+(`maxCachedIssuers`). If key selection fails, discovery refreshes once,
+including when a rotated `kid` is missing. Expired metadata is never used
+after a failed refresh. Publishers should assign a new `kid` when rotating keys;
+keys already in a fresh set remain usable until it expires.
+
 ### Type Metadata
 
 A credential type can publish Type Metadata (Section 5): a human-readable name, display
@@ -236,6 +258,27 @@ status, an unauthorized issuer or list, an unavailable or invalid list, revoked,
 suspended and unknown statuses all reject the credential. Lookup happens after
 signature, key binding (when required), protected claims and configured type
 metadata checks. A status failure raises `CredentialStatusRejected`.
+
+For offline status verification, install k2gl/token-status-list ^2.1.
+Configure the aggregation URL and each list URL in the resolver's
+`allowedUris`, and use a PSR-16 cache shared by the prefetch job and verifier.
+
+```php
+// While connected:
+$prefetched = $resolver->prefetch('https://status.example.com/aggregation');
+// Inspect $prefetched->failures and schedule refreshes before expiry.
+
+// At presentation time:
+$verifier = new SdJwtVcVerifier(
+    statusPolicy: new StatusListPolicy([
+        'https://issuer.example.com' => $resolver,
+    ], cacheOnly: true),
+);
+```
+
+Cache-only mode rejects missing, expired or invalid cached tokens without
+fetching a status list. Use local trusted issuer keys, status signing keys
+and any configured type metadata for a fully offline verifier.
 
 Without a status policy, `VerifiedSdJwtVc::status()` remains available for
 applications that handle status separately.

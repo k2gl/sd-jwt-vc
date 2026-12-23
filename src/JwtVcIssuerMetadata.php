@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace K2gl\SdJwtVc;
 
+use InvalidArgumentException;
 use K2gl\Dsse\Verifier;
 use K2gl\SdJwtVc\Exception\IssuerKeyResolutionFailed;
 use K2gl\SdJwtVc\Internal\HttpDocument;
@@ -33,6 +34,9 @@ final class JwtVcIssuerMetadata implements IssuerKeyResolver
 {
     public const MEDIA_TYPE = HttpDocument::MEDIA_TYPE;
 
+    /** @var array<string, array{jwks: array<string, mixed>, expiresAt: int}> */
+    private array $cache = [];
+
     /** @param ?list<string> $allowedIssuers Exact permitted issuer identifiers, or null for unrestricted discovery. */
     public function __construct(
         private readonly ClientInterface $httpClient,
@@ -41,7 +45,13 @@ final class JwtVcIssuerMetadata implements IssuerKeyResolver
         private readonly int $maxRedirects = 3,
         private readonly int $maxBytes = 1024 * 1024,
         private readonly ?array $allowedIssuers = null,
-    ) {}
+        private readonly int $maxCacheAgeSeconds = 0,
+        private readonly int $maxCachedIssuers = 64,
+    ) {
+        if ($maxCacheAgeSeconds < 0 || $maxCachedIssuers < 1) {
+            throw new InvalidArgumentException('Configure a non-negative cache age and positive issuer cache limit.');
+        }
+    }
 
     public function resolve(?string $issuer, stdClass $header): Verifier
     {
@@ -53,7 +63,20 @@ final class JwtVcIssuerMetadata implements IssuerKeyResolver
             throw new IssuerKeyResolutionFailed('The "iss" claim is not permitted by the issuer policy.');
         }
 
-        $metadata = $this->fetchJson(self::wellKnownUrl($issuer));
+        $url = self::wellKnownUrl($issuer);
+        $keyId = is_string($header->kid ?? null) ? $header->kid : null;
+        $cached = $this->cache[$issuer] ?? null;
+
+        if ($cached !== null && $cached['expiresAt'] > time()) {
+            try {
+                return JwkSet::select($cached['jwks'], $keyId);
+            } catch (IssuerKeyResolutionFailed) {
+                // A newly rotated key may be absent from the cached set.
+            }
+        }
+
+        unset($this->cache[$issuer]);
+        [, $metadata, $expiresAt] = $this->document()->fetchJsonObject($url, $this->maxCacheAgeSeconds);
 
         if (($metadata['issuer'] ?? null) !== $issuer) {
             throw new IssuerKeyResolutionFailed(
@@ -71,13 +94,22 @@ final class JwtVcIssuerMetadata implements IssuerKeyResolver
         }
 
         if (is_string($jwksUri)) {
-            $jwks = $this->fetchJson($jwksUri);
+            [, $jwks, $keysExpiresAt] = $this->document()->fetchJsonObject($jwksUri, $this->maxCacheAgeSeconds);
+            $expiresAt = $expiresAt !== null && $keysExpiresAt !== null ? min($expiresAt, $keysExpiresAt) : null;
         }
 
-        $keyId = $header->kid ?? null;
-
         /** @var array<string, mixed> $jwks */
-        return JwkSet::select($jwks, is_string($keyId) ? $keyId : null);
+        $verifier = JwkSet::select($jwks, $keyId);
+
+        if ($expiresAt !== null && $expiresAt > time()) {
+            if (count($this->cache) >= $this->maxCachedIssuers) {
+                unset($this->cache[array_key_first($this->cache)]);
+            }
+
+            $this->cache[$issuer] = ['jwks' => $jwks, 'expiresAt' => $expiresAt];
+        }
+
+        return $verifier;
     }
 
     /**
@@ -102,14 +134,6 @@ final class JwtVcIssuerMetadata implements IssuerKeyResolver
         $path = rtrim($parts['path'] ?? '', '/');
 
         return $origin . '/.well-known/jwt-vc-issuer' . $path;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function fetchJson(string $url): array
-    {
-        return $this->document()->fetchJsonObject($url)[1];
     }
 
     private function document(): HttpDocument

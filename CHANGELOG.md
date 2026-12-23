@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.0
+
+- Add optional bounded in-memory issuer metadata and JWKS caching through
+  `JwtVcIssuerMetadata::maxCacheAgeSeconds` and `maxCachedIssuers`. Honor explicit
+  HTTP freshness, refresh when key selection fails, and reject expired metadata
+  if retrieval fails. Caching remains disabled by default.
+- Add `StatusListPolicy(cacheOnly: true)` for offline status checks with
+  k2gl/token-status-list ^2.1. Require a fresh, verified cached status list.
+
 ## 3.1.0
 
 - Add optional `StatusListPolicy` to both SD-JWT VC verification entry points.
