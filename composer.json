@@ -40,8 +40,8 @@
     "phpstan/phpstan": "^2.1",
     "k2gl/phpunit-fluent-assertions": "^12|^13",
     "nyholm/psr7": "^1.8",
-    "k2gl/token-status-list": "^2.0",
-    "k2gl/composer-attest": "^1.4",
+    "k2gl/token-status-list": "^2.1",
+    "k2gl/composer-attest": "^1.5",
     "k2gl/composer-license-gate": "^1.0"
   },
   "config": {
@@ -53,7 +53,12 @@
   "extra": {
     "k2gl-attest": {
       "mode": "enforce",
-      "require-attestation-for": ["k2gl/sd-jwt", "k2gl/dsse", "k2gl/token-status-list"]
+      "require-attestation-for": ["k2gl/sd-jwt", "k2gl/dsse", "k2gl/token-status-list"],
+      "require-release-provenance-for": {
+        "k2gl/sd-jwt": "k2gl/sd-jwt/.github/workflows/attest.yml",
+        "k2gl/dsse": "k2gl/dsse/.github/workflows/attest.yml",
+        "k2gl/token-status-list": "k2gl/token-status-list/.github/workflows/attest.yml"
+      }
     },
     "k2gl-license-gate": {
       "mode": "warn",
@@ -63,7 +68,7 @@
   "suggest": {
     "ext-openssl": "Required for ES256/RS256 signing and x5c certificate chain validation.",
     "ext-sodium": "Required for EdDSA signing and verification.",
-    "k2gl/token-status-list": "Install ^2.0 to enforce credential status with StatusListPolicy."
+    "k2gl/token-status-list": "Install ^2.0 to enforce credential status with StatusListPolicy, or ^2.1 for cache-only checks."
   },
   "autoload": {
     "psr-4": {

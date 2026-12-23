@@ -13,7 +13,7 @@ use K2gl\TokenStatusList\StatusReference;
 /**
  * Requires a VALID Token Status List status after credential verification.
  *
- * Install k2gl/token-status-list ^2.0 to use this policy. Configure the
+ * Install k2gl/token-status-list ^2.0 to use this policy (^2.1 for cache-only checks). Configure the
  * authorized list URLs and signing keys for each trusted credential issuer.
  * For certificate-based identities, use a callback selecting the resolver
  * from the verified end-entity certificate.
@@ -23,7 +23,10 @@ final class StatusListPolicy
     /**
      * @param array<string, StatusListResolver>|(Closure(VerifiedSdJwtVc): ?StatusListResolver) $resolvers
      */
-    public function __construct(private readonly array|Closure $resolvers) {}
+    public function __construct(
+        private readonly array|Closure $resolvers,
+        private readonly bool $cacheOnly = false,
+    ) {}
 
     public function assertValid(VerifiedSdJwtVc $credential): void
     {
@@ -43,7 +46,8 @@ final class StatusListPolicy
         }
 
         try {
-            $result = $resolver->check(StatusReference::fromClaim($status));
+            $reference = StatusReference::fromClaim($status);
+            $result = $this->cacheOnly ? $resolver->checkCached($reference) : $resolver->check($reference);
         } catch (TokenStatusListException $e) {
             throw new CredentialStatusRejected('The credential status could not be verified: ' . $e->getMessage(), previous: $e);
         }

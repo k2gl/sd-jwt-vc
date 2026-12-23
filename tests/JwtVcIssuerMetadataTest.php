@@ -259,6 +259,157 @@ final class JwtVcIssuerMetadataTest extends SdJwtVcTestCase
         fact($seen)->is(['application/json']);
     }
 
+    public function testReusesFreshMetadataAndRefreshesWhenTheKeyRotates(): void
+    {
+        // arrange
+        $rotated = self::inlineMetadata();
+        $rotated['jwks'] = ['keys' => [self::draftIssuerJwk() + ['kid' => 'rotated']]];
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(3))->method('sendRequest')->willReturnOnConsecutiveCalls(
+            self::json(self::inlineMetadata())->withHeader('Cache-Control', 'public, max-age=600'),
+            self::json($rotated)->withHeader('Cache-Control', 'max-age=600'),
+            new Response(503),
+        );
+        $resolver = new JwtVcIssuerMetadata($client, new Psr17Factory, self::urlPolicy(), maxCacheAgeSeconds: 60);
+        $oldHeader = (object) ['kid' => 'doc-signer-05-25-2022'];
+        $newHeader = (object) ['kid' => 'rotated'];
+
+        // act + assert
+        fact($resolver->resolve(self::DRAFT_ISSUER, $oldHeader))->instanceOf(Verifier::class);
+        fact($resolver->resolve(self::DRAFT_ISSUER, $oldHeader))->instanceOf(Verifier::class);
+        fact($resolver->resolve(self::DRAFT_ISSUER, $newHeader))->instanceOf(Verifier::class);
+        fact($resolver->resolve(self::DRAFT_ISSUER, $newHeader))->instanceOf(Verifier::class);
+        fact(fn () => $resolver->resolve(self::DRAFT_ISSUER, $oldHeader))
+            ->throws(IssuerKeyResolutionFailed::class, '503');
+    }
+
+    #[DataProvider('uncacheableHeaders')]
+    public function testFetchesAgainWhenFreshnessCannotBeEstablished(array $headers): void
+    {
+        // arrange
+        $response = self::json(self::inlineMetadata());
+
+        foreach ($headers as $name => $value) {
+            $response = $response->withHeader($name, $value);
+        }
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(2))->method('sendRequest')->willReturnOnConsecutiveCalls($response, new Response(503));
+        $resolver = new JwtVcIssuerMetadata($client, new Psr17Factory, self::urlPolicy(), maxCacheAgeSeconds: 60);
+
+        // act + assert
+        fact($resolver->resolve(self::DRAFT_ISSUER, (object) []))->instanceOf(Verifier::class);
+        fact(fn () => $resolver->resolve(self::DRAFT_ISSUER, (object) []))
+            ->throws(IssuerKeyResolutionFailed::class, '503');
+    }
+
+    /** @return array<string, array{array<string, string>}> */
+    public static function uncacheableHeaders(): array
+    {
+        return [
+            'missing' => [[]],
+            'no-store' => [['Cache-Control' => 'max-age=120, no-store']],
+            'no-cache' => [['Cache-Control' => 'max-age=120, no-cache']],
+            'private' => [['Cache-Control' => 'private, max-age=120']],
+            'age' => [['Cache-Control' => 'max-age=30', 'Age' => '30']],
+            'local limit' => [['Cache-Control' => 'max-age=600', 'Age' => '120']],
+            'date' => [['Cache-Control' => 'max-age=120', 'Date' => 'Sat, 01 Jan 2000 00:00:00 GMT']],
+            'duplicate' => [['Cache-Control' => 'max-age=120, max-age=300']],
+            'quoted comma' => [['Cache-Control' => 'extension="x, max-age=120, y"']],
+            'vary' => [['Cache-Control' => 'max-age=120', 'Vary' => 'Authorization']],
+            'invalid age' => [['Cache-Control' => 'max-age=120', 'Age' => '-2']],
+        ];
+    }
+
+    public function testRequiresFreshnessForBothMetadataAndExternalKeySet(): void
+    {
+        // arrange
+        $metadata = static fn () => self::json([
+            'issuer' => self::DRAFT_ISSUER,
+            'jwks_uri' => 'https://keys.example.com/set.jwks',
+        ])->withHeader('Cache-Control', 'max-age=120');
+        $keys = static fn () => self::json(['keys' => [self::draftIssuerJwk()]])->withHeader('Cache-Control', 'no-store');
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(4))->method('sendRequest')->willReturnOnConsecutiveCalls(
+            $metadata(),
+            $keys(),
+            $metadata(),
+            $keys(),
+        );
+        $resolver = new JwtVcIssuerMetadata($client, new Psr17Factory, self::urlPolicy(), maxCacheAgeSeconds: 60);
+
+        // act + assert
+        fact($resolver->resolve(self::DRAFT_ISSUER, (object) []))->instanceOf(Verifier::class);
+        fact($resolver->resolve(self::DRAFT_ISSUER, (object) []))->instanceOf(Verifier::class);
+    }
+
+    public function testCachesFreshExternalKeySets(): void
+    {
+        // arrange
+        $metadata = self::json([
+            'issuer' => self::DRAFT_ISSUER,
+            'jwks_uri' => 'https://keys.example.com/set.jwks',
+        ])->withHeader('Cache-Control', 'max-age=120');
+        $keys = self::json(['keys' => [self::draftIssuerJwk()]])
+            ->withHeader('Cache-Control', 'max-age=90')
+            ->withHeader('Date', gmdate('D, d M Y H:i:s \\G\\M\\T'));
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(2))->method('sendRequest')->willReturnOnConsecutiveCalls($metadata, $keys);
+        $resolver = new JwtVcIssuerMetadata($client, new Psr17Factory, self::urlPolicy(), maxCacheAgeSeconds: 60);
+
+        // act + assert
+        fact($resolver->resolve(self::DRAFT_ISSUER, (object) []))->instanceOf(Verifier::class);
+        fact($resolver->resolve(self::DRAFT_ISSUER, (object) []))->instanceOf(Verifier::class);
+    }
+
+    public function testCacheIsDisabledByDefault(): void
+    {
+        // arrange
+        $response = self::json(self::inlineMetadata())->withHeader('Cache-Control', 'max-age=600');
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(2))->method('sendRequest')->willReturnOnConsecutiveCalls($response, new Response(503));
+        $resolver = new JwtVcIssuerMetadata($client, new Psr17Factory, self::urlPolicy());
+
+        // act + assert
+        fact($resolver->resolve(self::DRAFT_ISSUER, (object) []))->instanceOf(Verifier::class);
+        fact(fn () => $resolver->resolve(self::DRAFT_ISSUER, (object) []))->throws(IssuerKeyResolutionFailed::class, '503');
+    }
+
+    public function testEvictsOldestIssuerWhenCacheLimitIsReached(): void
+    {
+        // arrange
+        $other = self::inlineMetadata();
+        $other['issuer'] = 'https://other.example.com';
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(3))->method('sendRequest')->willReturnOnConsecutiveCalls(
+            self::json(self::inlineMetadata())->withHeader('Cache-Control', 'max-age=600'),
+            self::json($other)->withHeader('Cache-Control', 'max-age=600'),
+            new Response(503),
+        );
+        $resolver = new JwtVcIssuerMetadata($client, new Psr17Factory, self::urlPolicy(), maxCacheAgeSeconds: 60, maxCachedIssuers: 1);
+
+        // act + assert
+        fact($resolver->resolve(self::DRAFT_ISSUER, (object) []))->instanceOf(Verifier::class);
+        fact($resolver->resolve('https://other.example.com', (object) []))->instanceOf(Verifier::class);
+        fact(fn () => $resolver->resolve(self::DRAFT_ISSUER, (object) []))->throws(IssuerKeyResolutionFailed::class, '503');
+    }
+
+    public function testDoesNotUseExpiredMetadataWhenTheServerIsUnavailable(): void
+    {
+        // arrange
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(2))->method('sendRequest')->willReturnOnConsecutiveCalls(
+            self::json(self::inlineMetadata())->withHeader('Cache-Control', 'max-age=600'),
+            new Response(503),
+        );
+        $resolver = new JwtVcIssuerMetadata($client, new Psr17Factory, self::urlPolicy(), maxCacheAgeSeconds: 1);
+        fact($resolver->resolve(self::DRAFT_ISSUER, (object) []))->instanceOf(Verifier::class);
+
+        // act + assert
+        sleep(1);
+        fact(fn () => $resolver->resolve(self::DRAFT_ISSUER, (object) []))
+            ->throws(IssuerKeyResolutionFailed::class, '503');
+    }
+
     /**
      * @return iterable<string, array{string, string}>
      */

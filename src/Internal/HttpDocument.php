@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace K2gl\SdJwtVc\Internal;
 
 use Closure;
+use DateTimeImmutable;
+use DateTimeZone;
 use K2gl\SdJwtVc\Exception\SdJwtVcException;
 use K2gl\SdJwtVc\UrlPolicy;
 use Psr\Http\Client\ClientInterface;
@@ -39,13 +41,14 @@ final class HttpDocument
     ) {}
 
     /**
-     * The document's octets and its decoded JSON object.
+     * The document's octets, decoded JSON object and optional freshness deadline.
      *
-     * @return array{0: string, 1: array<string, mixed>}
+     * @return array{0: string, 1: array<string, mixed>, 2: ?int}
      */
-    public function fetchJsonObject(string $url): array
+    public function fetchJsonObject(string $url, int $maxCacheAgeSeconds = 0): array
     {
-        $response = $this->request($url);
+        $requestTime = time();
+        [$response, $redirects] = $this->request($url);
         $contentType = strtolower(trim(explode(';', $response->getHeaderLine('Content-Type'))[0]));
 
         if ($contentType !== self::MEDIA_TYPE) {
@@ -64,11 +67,19 @@ final class HttpDocument
         }
 
         /** @var array<string, mixed> $decoded */
-        return [$octets, $decoded];
+        $expiresAt = $redirects === 0 && $maxCacheAgeSeconds > 0
+            ? self::freshUntil($response, $requestTime, time(), $maxCacheAgeSeconds)
+            : null;
+
+        return [$octets, $decoded, $expiresAt];
     }
 
-    /** GET with redirects followed by hand, so that every hop passes the URL policy. */
-    private function request(string $url): ResponseInterface
+    /**
+     * GET with redirects followed by hand, so that every hop passes the URL policy.
+     *
+     * @return array{ResponseInterface, int}
+     */
+    private function request(string $url): array
     {
         $location = $url;
 
@@ -78,7 +89,7 @@ final class HttpDocument
             $status = $response->getStatusCode();
 
             if ($status >= 200 && $status < 300) {
-                return $response;
+                return [$response, $hop];
             }
 
             if ($status >= 300 && $status < 400 && $response->hasHeader('Location')) {
@@ -93,6 +104,71 @@ final class HttpDocument
 
             throw ($this->failure)(sprintf('Fetching %s failed: HTTP %d.', $location, $status), null);
         }
+    }
+
+    /** Honor explicit HTTP freshness only; unrecognized formats are fetched again. */
+    private static function freshUntil(ResponseInterface $response, int $requestTime, int $responseTime, int $limit): ?int
+    {
+        if ($response->getStatusCode() !== 200 || $response->hasHeader('Vary') || $response->hasHeader('Pragma')) {
+            return null;
+        }
+
+        $maxAge = null;
+
+        foreach (explode(',', strtolower($response->getHeaderLine('Cache-Control'))) as $directive) {
+            $directive = trim($directive);
+
+            if ($directive === '') {
+                continue;
+            }
+
+            // Do not interpret commas inside quoted directive values.
+            if (preg_match('/^[a-z0-9_-]+(?:=[a-z0-9_-]+)?$/D', $directive) !== 1) {
+                return null;
+            }
+
+            [$name, $value] = array_pad(explode('=', $directive, 2), 2, null);
+
+            if (in_array($name, ['no-store', 'no-cache', 'private'], true)) {
+                return null;
+            }
+
+            if ($name === 'max-age') {
+                if ($maxAge !== null || $value === null || preg_match('/^[0-9]+$/D', $value) !== 1) {
+                    return null;
+                }
+
+                $maxAge = (int) $value;
+            }
+        }
+
+        if ($maxAge === null) {
+            return null;
+        }
+
+        $age = $response->getHeaderLine('Age');
+
+        if ($response->hasHeader('Age') && preg_match('/^[0-9]+$/D', $age) !== 1) {
+            return null;
+        }
+
+        $date = $response->getHeaderLine('Date');
+        $dateTime = $responseTime;
+
+        if ($response->hasHeader('Date')) {
+            $parsed = DateTimeImmutable::createFromFormat('D, d M Y H:i:s \\G\\M\\T', $date, new DateTimeZone('GMT'));
+
+            if ($parsed === false || gmdate('D, d M Y H:i:s \\G\\M\\T', $parsed->getTimestamp()) !== $date) {
+                return null;
+            }
+
+            $dateTime = $parsed->getTimestamp();
+        }
+
+        $age = max(0, $responseTime - $dateTime, (int) $age + max(0, $responseTime - $requestTime));
+        $remaining = min($limit, $maxAge) - $age;
+
+        return $remaining > 0 ? $responseTime + (int) min($remaining, PHP_INT_MAX - $responseTime) : null;
     }
 
     private function send(string $url): ResponseInterface

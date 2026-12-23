@@ -29,6 +29,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\SimpleCache\CacheInterface;
 use LogicException;
 
 use function K2gl\PHPUnitFluentAssertions\fact;
@@ -178,6 +179,44 @@ final class StatusListPolicyTest extends SdJwtVcTestCase
             ->is(self::DRAFT_ISSUER);
     }
 
+    #[DataProvider('cachedStatuses')]
+    public function testVerifiesPresentationUsingOnlyCachedStatus(?int $status, int $fetchedAt, ?string $error): void
+    {
+        // arrange
+        $cache = $this->createStub(CacheInterface::class);
+        $cache->method('get')->willReturn($status === null ? null : [
+            'compact' => self::listToken(Status::of($status)),
+            'fetchedAt' => $fetchedAt,
+        ]);
+        $http = $this->createMock(ClientInterface::class);
+        $http->expects($this->never())->method('sendRequest');
+        $resolver = self::resolver($http, $cache);
+        $verifier = new SdJwtVcVerifier(clock: self::CLOCK, statusPolicy: new StatusListPolicy(
+            [self::DRAFT_ISSUER => $resolver],
+            cacheOnly: true,
+        ));
+        $verify = fn () => $verifier->verifyPresentation(self::credential(), self::issuerKeys(), KeyBinding::notRequired());
+
+        // act + assert
+        if ($error === null) {
+            fact($verify()->issuer())->is(self::DRAFT_ISSUER);
+        } else {
+            fact($verify)->throws(CredentialStatusRejected::class, $error);
+        }
+    }
+
+    /** @return array<string, array{?int, int, ?string}> */
+    public static function cachedStatuses(): array
+    {
+        return [
+            'valid' => [Status::VALID, self::CLOCK, null],
+            'revoked' => [Status::INVALID, self::CLOCK, 'INVALID'],
+            'missing' => [null, self::CLOCK, 'cache'],
+            'future fetch' => [Status::VALID, self::CLOCK + 1, 'cache'],
+            'expired TTL' => [Status::VALID, self::CLOCK - 60, 'cache'],
+        ];
+    }
+
     /** @param array<string, mixed> $claims */
     private static function credential(array $claims = []): SdJwt
     {
@@ -204,10 +243,11 @@ final class StatusListPolicyTest extends SdJwtVcTestCase
             statusList: $list,
             issuedAt: self::CLOCK - 60,
             expiresAt: self::CLOCK + 60,
+            ttl: 60,
         );
     }
 
-    private static function resolver(ClientInterface $http): StatusListResolver
+    private static function resolver(ClientInterface $http, ?CacheInterface $cache = null): StatusListResolver
     {
         return new StatusListResolver(
             httpClient: $http,
@@ -215,6 +255,7 @@ final class StatusListPolicyTest extends SdJwtVcTestCase
             key: PublicKey::fromPem(self::statusKey()['public']),
             allowedUris: [self::LIST_URI],
             verifier: new StatusListTokenVerifier(clock: self::CLOCK),
+            cache: $cache,
         );
     }
 
